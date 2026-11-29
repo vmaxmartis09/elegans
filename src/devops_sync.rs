@@ -220,6 +220,22 @@ fn collect_relative_files(base: &Path) -> BTreeSet<PathBuf> {
     out
 }
 
+fn agy_agent(name: &str, source: &str) -> Option<String> {
+    let source = source.replace("\r\n", "\n");
+    let source = source.strip_prefix("---\n")?;
+    let (frontmatter, body) = source.split_once("\n---\n")?;
+    let mut tools = vec!["view_file", "list_dir", "grep_search", "run_command", "command_status"];
+    match name {
+        "fe_senior_dev.md" => tools.extend(["write_to_file", "replace_file_content", "multi_replace_file_content"]),
+        "fe_qa_tester.md" | "fe_ui_ux_critic.md" | "fe_design_scout.md" => {
+            tools.extend(["write_to_file", "browser_subagent"]);
+        }
+        _ => {}
+    }
+    let model = frontmatter.replace("\nmodel: sonnet", "\nmodel: inherit");
+    Some(format!("---\n{model}\ntools: [{}]\n---\n{body}", tools.join(", ")))
+}
+
 pub fn run_sync(args: &[String]) -> i32 {
     let check_only = args.iter().any(|a| a == "--check");
     let root = crate::router::detect_workspace_root();
@@ -241,14 +257,29 @@ pub fn run_sync(args: &[String]) -> i32 {
         "fe_design_scout.md",
     ];
 
+    let agy_agents = root.join(".agents/agents");
     for name in &agent_files {
-        sync_pair(
-            &claude_agents.join(name),
-            &plugin_agents.join(name),
-            check_only,
-            &mut drift,
-            &mut synced,
-        );
+        let source = claude_agents.join(name);
+        sync_pair(&source, &plugin_agents.join(name), check_only, &mut drift, &mut synced);
+        if agy_agents.is_dir() {
+            let agent = fs::read_to_string(&source).ok().and_then(|source| agy_agent(name, &source));
+            let path = agy_agents.join(name);
+            if let Some(agent) = agent {
+                if fs::read_to_string(&path).ok().as_deref() != Some(&agent) {
+                    drift += 1;
+                    if !check_only {
+                        if let Err(e) = crate::bus_verdict::write_atomic(&path, agent.as_bytes()) {
+                            eprintln!("Cannot sync AGY agent {name}: {e}");
+                            return 1;
+                        }
+                        synced += 1;
+                    }
+                }
+            } else if source.is_file() {
+                eprintln!("Cannot read AGY agent frontmatter for {name}");
+                return 1;
+            }
+        }
     }
 
     // Sync complete skill directories (including references/, assets/, scripts/) between ai/skills and .claude/skills
@@ -284,4 +315,18 @@ pub fn run_sync(args: &[String]) -> i32 {
         })
     );
     if check_only && drift > 0 { 1 } else { 0 }
+}
+
+#[cfg(test)]
+mod agy_tests {
+    use super::agy_agent;
+
+    #[test]
+    fn agy_agent_gets_terminal_tools_and_host_model_without_changing_body() {
+        let source = "---\r\nname: fe_devops_deployer\r\nmodel: sonnet\r\n---\r\nBody\r\n";
+        let rendered = agy_agent("fe_devops_deployer.md", source).unwrap();
+        assert!(rendered.contains("\nmodel: inherit\n"));
+        assert!(rendered.contains("run_command"));
+        assert!(rendered.ends_with("\n---\nBody\n"));
+    }
 }

@@ -76,7 +76,7 @@ if (Test-Path "$ScriptDir\templates") {
 # 5. Đồng bộ
 if (Test-Path "$TargetDir\ai\bin\fe-core.exe") {
     Push-Location $TargetDir
-    & ".\ai\bin\fe-core.exe" sync --check | Out-Null
+    & ".\ai\bin\fe-core.exe" sync | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Elegans sync verification failed' }
     Pop-Location
 }

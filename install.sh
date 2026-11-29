@@ -85,7 +85,7 @@ fi
 
 # 5. Kiểm tra đồng bộ
 if [ -x "$DEST_BIN" ]; then
-    (cd "$TARGET_DIR" && "$DEST_BIN" sync >/dev/null 2>&1 || true)
+    (cd "$TARGET_DIR" && "$DEST_BIN" sync >/dev/null) || exit 1
 fi
 
 echo ""
