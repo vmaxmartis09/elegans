@@ -46,6 +46,8 @@ if (Test-Path "$ScriptDir\ai\bin\fe-core.exe") {
 
 # 3. Sao chép Agents & Skills
 if (Test-Path "$ScriptDir\agents") {
+    New-Item -ItemType Directory -Path "$TargetDir\.agents\agents" -Force | Out-Null
+    Copy-Item "$ScriptDir\agents\*.md" "$TargetDir\.agents\agents\" -Force
     Copy-Item "$ScriptDir\agents\*.md" "$TargetDir\.claude\agents\" -Force
     Copy-Item "$ScriptDir\agents\*.md" "$TargetDir\.agents\plugins\fe-master-team\agents\" -Force
 }

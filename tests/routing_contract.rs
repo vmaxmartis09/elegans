@@ -191,7 +191,7 @@ fn agy_route_uses_single_system_message_and_per_conversation_dedupe() {
     );
     assert!(out1.status.success());
     let v1: Value = serde_json::from_slice(&out1.stdout).unwrap();
-    assert!(v1["injectSteps"][0]["systemMessage"].is_string());
+    assert!(v1["injectSteps"][0]["systemMessage"]["systemMessage"].is_string());
 
     // Same conversation + same prompt -> deduplicated
     let out1_dup = run(
@@ -208,7 +208,7 @@ fn agy_route_uses_single_system_message_and_per_conversation_dedupe() {
         Some(r#"{"prompt":"Đổi màu nút","conversationId":"conv-2"}"#),
     );
     let v2: Value = serde_json::from_slice(&out2.stdout).unwrap();
-    assert!(v2["injectSteps"][0]["systemMessage"].is_string());
+    assert!(v2["injectSteps"][0]["systemMessage"]["systemMessage"].is_string());
 }
 
 #[test]

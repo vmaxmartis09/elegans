@@ -880,7 +880,7 @@ pub fn run_route(args: &[String]) -> i32 {
         let out = json!({
             "injectSteps": [
                 {
-                    "systemMessage": format!("@fe:ctx{}", json!({"lane":packet.lane,"agents":packet.agents,"skills":packet.skills}))
+                    "systemMessage": {"systemMessage": format!("@fe:ctx{}", json!({"lane":packet.lane,"agents":packet.agents,"skills":packet.skills}))}
                 }
             ]
         });

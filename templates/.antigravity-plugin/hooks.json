@@ -1,21 +1,31 @@
 {
-  "hooks": {
+  "elegans": {
     "PreInvocation": [
       {
-        "matcher": ".*",
-        "command": "./ai/bin/fe-core route --agy"
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Write|Edit|edit_file|write_file",
-        "command": "./ai/bin/fe-core check-edit"
+        "type": "command",
+        "command": "cd .. && ./ai/bin/fe-core route --agy"
       }
     ],
     "PreToolUse": [
       {
-        "matcher": "run_command|write_file|edit_file",
-        "command": "./ai/bin/fe-core env-guard ."
+        "matcher": "run_command|write_to_file|replace_file_content|multi_replace_file_content|write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd .. && ./ai/bin/fe-core env-guard --agy ."
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "write_to_file|replace_file_content|multi_replace_file_content|write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd .. && ./ai/bin/fe-core check-edit"
+          }
+        ]
       }
     ]
   }

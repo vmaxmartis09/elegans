@@ -50,6 +50,8 @@ chmod +x "$DEST_BIN"
 
 # 3. Sao chép Agents & Skills (bỏ qua .DS_Store)
 if [ -d "$SCRIPT_DIR/agents" ]; then
+    mkdir -p "$TARGET_DIR/.agents/agents"
+    cp "$SCRIPT_DIR/agents/"*.md "$TARGET_DIR/.agents/agents/"
     cp "$SCRIPT_DIR/agents/"*.md "$TARGET_DIR/.claude/agents/"
     cp "$SCRIPT_DIR/agents/"*.md "$TARGET_DIR/.agents/plugins/fe-master-team/agents/"
 fi

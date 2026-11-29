@@ -81,8 +81,10 @@ fn parse_env_keys(path: &Path) -> HashSet<String> {
 
 pub fn run_env_guard(args: &[String]) -> i32 {
     let root = crate::router::detect_workspace_root();
+    let agy = args.iter().any(|arg| arg == "--agy");
     let target = args
-        .first()
+        .iter()
+        .find(|arg| arg.as_str() != "--agy")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.clone());
 
@@ -153,6 +155,15 @@ pub fn run_env_guard(args: &[String]) -> i32 {
         "hardcoded_secret_files": hardcoded_secrets,
         "undocumented_in_example": missing_in_example
     });
+    if agy {
+        let response = if ok {
+            json!({"decision": "allow"})
+        } else {
+            json!({"decision": "deny", "reason": "Elegans detected a potential secret exposure. Run fe-core env-guard for details."})
+        };
+        println!("{response}");
+        return 0;
+    }
     println!("@fe:env{}", out);
     if ok { 0 } else { 1 }
 }

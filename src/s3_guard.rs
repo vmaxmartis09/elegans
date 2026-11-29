@@ -288,10 +288,14 @@ pub fn run_check_edit(args: &[String]) -> i32 {
         let mut raw = String::new();
         let _ = io::stdin().read_to_string(&mut raw);
         if let Ok(v) = serde_json::from_str::<Value>(&raw) {
-            let input = v.get("tool_input").or_else(|| v.get("input")).unwrap_or(&v);
+            let input = v.get("tool_input")
+                .or_else(|| v.get("input"))
+                .or_else(|| v.pointer("/toolCall/args"))
+                .unwrap_or(&v);
             file_path = input
                 .get("file_path")
                 .or_else(|| input.get("Path"))
+            .or_else(|| input.get("TargetFile"))
                 .or_else(|| input.get("path"))
                 .and_then(|x| x.as_str())
                 .unwrap_or("")
