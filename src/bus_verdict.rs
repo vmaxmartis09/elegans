@@ -1,183 +1,192 @@
-use chrono::Utc;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use std::fs;
-use std::io::{self, Read};
-use std::path::Path;
+#[path = "bus_qa.rs"]
+mod qa;
+#[path = "bus_store.rs"]
+mod store;
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct FeVerdict {
-    pub id: String,
-    pub ag: String,      // "senior_dev" | "qa_tester" | "code_auditor" | "ui_ux_critic" | "devops_deployer"
-    pub st: String,      // "PASS" | "FAIL" | "BLOCKED" | "BRIEF_READY"
+use serde::Deserialize;
+use serde_json::json;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
+
+pub use qa::run_qa_filter;
+pub use store::run_bus;
+pub(crate) use store::{valid_task_id, write_atomic};
+
+#[derive(Deserialize)]
+struct FeVerdict {
+    id: String,
+    ag: String,
+    st: Status,
     #[serde(default)]
-    pub p0: usize,
+    p0: usize,
+    #[allow(dead_code)]
     #[serde(default)]
-    pub p1: usize,
+    p1: usize,
     #[serde(default)]
-    pub fix: Vec<String>,
+    fix: Vec<String>,
     #[serde(default)]
-    pub not_tested: Vec<String>,
+    not_tested: Vec<String>,
     #[serde(default)]
-    pub evidence: Vec<String>,
+    evidence: Vec<String>,
 }
 
-pub fn run_bus(args: &[String]) -> i32 {
-    let root = crate::router::detect_workspace_root();
-    let bus_dir = root.join("ai/state/bus");
-    let _ = fs::create_dir_all(&bus_dir);
-    let mem_file = root.join("ai/state/memory.jsonl");
+#[derive(Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "UPPERCASE")]
+enum Status {
+    Pass,
+    Fail,
+    Blocked,
+}
 
-    let sub = args.first().map(|s| s.as_str()).unwrap_or("list");
-    match sub {
-        "put" => {
-            if args.len() < 4 {
-                eprintln!("Usage: fe-core bus put <task_id> <key> <json_or_val>");
-                return 1;
-            }
-            let task_id = &args[1];
-            let key = &args[2];
-            let val_raw = &args[3];
-            let file = bus_dir.join(format!("{task_id}.json"));
-            let mut doc: Value = fs::read_to_string(&file)
-                .ok()
-                .and_then(|s| serde_json::from_str(&s).ok())
-                .unwrap_or_else(|| json!({}));
-            let parsed_val: Value =
-                serde_json::from_str(val_raw).unwrap_or_else(|_| Value::String(val_raw.clone()));
-            doc[key] = parsed_val;
-            doc["updated_at"] = Value::String(Utc::now().to_rfc3339());
-            let _ = fs::write(&file, serde_json::to_string_pretty(&doc).unwrap_or_default());
-            println!(
-                "@fe:bus{{\"op\":\"put\",\"task\":\"{task_id}\",\"key\":\"{key}\",\"ref\":\"bus://{task_id}/{key}\"}}"
+impl Status {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Pass => "PASS",
+            Self::Fail => "FAIL",
+            Self::Blocked => "BLOCKED",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Plan {
+    task_id: Option<String>,
+    #[serde(default)]
+    agents: Vec<String>,
+}
+
+struct Requirement {
+    task_id: Option<String>,
+    agents: BTreeSet<&'static str>,
+}
+
+fn agent_role(name: &str) -> Result<&'static str, String> {
+    match name.strip_prefix("fe_").unwrap_or(name) {
+        "design_scout" => Ok("design_scout"),
+        "senior_dev" => Ok("senior_dev"),
+        "qa_tester" => Ok("qa_tester"),
+        "code_auditor" => Ok("code_auditor"),
+        "ui_ux_critic" => Ok("ui_ux_critic"),
+        "devops_deployer" => Ok("devops_deployer"),
+        _ => Err(format!("unknown agent: {name}")),
+    }
+}
+
+fn parse_plan(raw: &str) -> Result<Plan, serde_json::Error> {
+    if let Some(line) = raw
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("@fe:ctx"))
+    {
+        serde_json::from_str(line)
+    } else {
+        serde_json::from_str(raw)
+    }
+}
+
+fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1))
+        .map(|s| s.as_str())
+}
+
+fn collect_required(report: &Path, args: &[String]) -> Result<Requirement, String> {
+    let mut agents = BTreeSet::new();
+    let mut task_id = flag_value(args, "--task-id").map(|s| s.to_string());
+
+    if task_id
+        .as_deref()
+        .is_some_and(|id| !store::valid_task_id(id))
+    {
+        return Err("invalid task ID".to_owned());
+    }
+    if let Some(req) = flag_value(args, "--require") {
+        for raw in req.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            agents.insert(agent_role(raw)?);
+        }
+    }
+
+    let plan_candidates: Vec<PathBuf> = if let Some(p) = flag_value(args, "--plan") {
+        vec![PathBuf::from(p)]
+    } else {
+        let base_dir = report.parent().unwrap_or_else(|| Path::new("."));
+        let mut cands = vec![base_dir.join("route.json")];
+        if let Some(tid) = &task_id {
+            cands.push(
+                crate::router::detect_workspace_root()
+                    .join("ai/state/routes")
+                    .join(format!("{tid}.json")),
             );
-            0
         }
-        "get" => {
-            if args.len() < 3 {
-                eprintln!("Usage: fe-core bus get <task_id> <key>");
-                return 1;
+        cands
+    };
+
+    let explicit_plan = flag_value(args, "--plan").is_some();
+    for candidate in plan_candidates {
+        if !candidate.exists() {
+            if explicit_plan {
+                return Err(format!("cannot read plan file {}", candidate.display()));
             }
-            let task_id = &args[1];
-            let key = &args[2];
-            let file = bus_dir.join(format!("{task_id}.json"));
-            if let Ok(raw) = fs::read_to_string(&file) {
-                if let Ok(doc) = serde_json::from_str::<Value>(&raw) {
-                    if let Some(v) = doc.get(key) {
-                        println!("{}", v);
-                        return 0;
-                    }
-                }
-            }
-            println!("null");
-            0
+            continue;
         }
-        "remember" => {
-            let note = args.get(1).cloned().unwrap_or_default();
-            let tag = args.get(2).cloned().unwrap_or_else(|| "general".to_string());
-            let entry = json!({
-                "at": Utc::now().to_rfc3339(),
-                "tag": tag,
-                "lesson": note
-            });
-            let mut line = serde_json::to_string(&entry).unwrap_or_default();
-            line.push('\n');
-            use std::io::Write;
-            if let Ok(mut f) = fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&mem_file)
+        let raw = fs::read_to_string(&candidate)
+            .map_err(|e| format!("cannot read plan {}: {e}", candidate.display()))?;
+        let plan =
+            parse_plan(&raw).map_err(|e| format!("invalid plan {}: {e}", candidate.display()))?;
+        if let Some(plan_id) = plan.task_id {
+            if !store::valid_task_id(&plan_id) || task_id.as_ref().is_some_and(|id| id != &plan_id)
             {
-                let _ = f.write_all(line.as_bytes());
+                return Err("task ID does not match the route plan".to_owned());
             }
-            println!("@fe:mem{{\"op\":\"saved\",\"tag\":\"{tag}\"}}");
-            0
+            task_id = Some(plan_id);
         }
-        "recall" => {
-            let kw = args.get(1).map(|s| s.to_lowercase()).unwrap_or_default();
-            let mut hits = Vec::new();
-            if let Ok(raw) = fs::read_to_string(&mem_file) {
-                for l in raw.lines().rev() {
-                    if kw.is_empty() || l.to_lowercase().contains(&kw) {
-                        if let Ok(v) = serde_json::from_str::<Value>(l) {
-                            hits.push(v);
-                        }
-                    }
-                    if hits.len() >= 5 {
-                        break;
-                    }
-                }
-            }
-            println!("@fe:mem{}", json!({ "query": kw, "hits": hits }));
-            0
+        for ag in &plan.agents {
+            agents.insert(agent_role(ag)?);
         }
-        _ => {
-            let mut tasks = Vec::new();
-            if let Ok(rd) = fs::read_dir(&bus_dir) {
-                for e in rd.flatten() {
-                    if let Some(name) = e.path().file_stem().and_then(|s| s.to_str()) {
-                        tasks.push(name.to_string());
-                    }
-                }
-            }
-            println!("@fe:bus{}", json!({ "active_tasks": tasks }));
-            0
-        }
-    }
-}
-
-pub fn run_qa_filter(args: &[String]) -> i32 {
-    let raw = if let Some(f) = args.first() {
-        fs::read_to_string(f).unwrap_or_default()
-    } else {
-        let mut s = String::new();
-        let _ = io::stdin().read_to_string(&mut s);
-        s
-    };
-
-    let mut console_errors = Vec::new();
-    let mut net_errors = Vec::new();
-    for line in raw.lines() {
-        let lc = line.to_lowercase();
-        if lc.contains("error") || lc.contains("uncaught") || lc.contains("hydration") {
-            if console_errors.len() < 5 {
-                console_errors.push(line.chars().take(120).collect::<String>());
-            }
-        }
-        if lc.contains(" 404 ") || lc.contains(" 500 ") || lc.contains(" 502 ") || lc.contains("cors") {
-            if net_errors.len() < 5 {
-                net_errors.push(line.chars().take(120).collect::<String>());
-            }
-        }
+        break;
     }
 
-    let st = if console_errors.is_empty() && net_errors.is_empty() {
-        "PASS"
-    } else {
-        "FAIL"
-    };
-    let out = json!({
-        "st": st,
-        "console_err_count": console_errors.len(),
-        "net_err_count": net_errors.len(),
-        "console_sample": console_errors,
-        "net_sample": net_errors
-    });
-    println!("@fe:qa{}", out);
-    if st == "PASS" { 0 } else { 1 }
+    Ok(Requirement { task_id, agents })
 }
 
 fn is_valid_png(path: &Path) -> bool {
-    if let Ok(bytes) = fs::read(path) {
-        return bytes.len() > 8 && bytes[0..4] == [0x89, 0x50, 0x4E, 0x47];
+    const PNG_SIG: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    let Ok(mut f) = File::open(path) else {
+        return false;
+    };
+    let mut header = [0u8; 8];
+    f.read_exact(&mut header).is_ok() && header == PNG_SIG
+}
+
+fn resolve_evidence_path(base_dir: &Path, root: &Path, ev: &str) -> Result<PathBuf, String> {
+    let rel = Path::new(ev);
+    if ev.is_empty()
+        || rel.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+    {
+        return Err(format!("unsafe evidence path outside workspace: {ev}"));
     }
-    false
+    let in_base = base_dir.join(rel);
+    if in_base.is_file() {
+        return Ok(in_base);
+    }
+    let in_root = root.join(rel);
+    if in_root.is_file() {
+        return Ok(in_root);
+    }
+    Err(format!("missing evidence file {ev}"))
 }
 
 pub fn run_verdict(args: &[String]) -> i32 {
     if args.iter().any(|a| a == "--schema") {
         println!(
-            "@fe:verdict{{\"id\":\"T01\",\"ag\":\"senior_dev|qa_tester|code_auditor|ui_ux_critic|devops_deployer\",\"st\":\"PASS|FAIL|BLOCKED\",\"p0\":0,\"p1\":0,\"fix\":[],\"not_tested\":[],\"evidence\":[\"screenshots/desktop.png\"]}}"
+            "@fe:verdict{{\"id\":\"T01\",\"ag\":\"senior_dev|qa_tester|code_auditor|ui_ux_critic|devops_deployer|design_scout\",\"st\":\"PASS|FAIL|BLOCKED\",\"p0\":0,\"p1\":0,\"fix\":[],\"not_tested\":[],\"evidence\":[\"screenshots/desktop.png\"]}}"
         );
         return 0;
     }
@@ -185,7 +194,7 @@ pub fn run_verdict(args: &[String]) -> i32 {
     let file = match args.first().filter(|a| !a.starts_with("--")) {
         Some(f) => f,
         None => {
-            eprintln!("Usage: fe-core verdict <report.md> [--require code_auditor,qa_tester,ui_ux_critic]");
+            eprintln!("Usage: fe-core verdict <report.md> [--plan <route.json> | --require <agents>] [--task-id <id>]");
             return 1;
         }
     };
@@ -197,58 +206,105 @@ pub fn run_verdict(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let base_dir = Path::new(file).parent().unwrap_or_else(|| Path::new("."));
 
-    let mut verdicts: Vec<FeVerdict> = Vec::new();
-    for line in raw.lines() {
+    let report_path = Path::new(file);
+    let base_dir = report_path.parent().unwrap_or_else(|| Path::new("."));
+    let root = crate::router::detect_workspace_root();
+    let mut errors = Vec::new();
+
+    let req = match collect_required(report_path, args) {
+        Ok(r) => r,
+        Err(e) => {
+            errors.push(e);
+            Requirement {
+                task_id: None,
+                agents: BTreeSet::new(),
+            }
+        }
+    };
+
+    let mut parsed_verdicts: Vec<(usize, &'static str, FeVerdict)> = Vec::new();
+    for (idx, line) in raw.lines().enumerate() {
         let trimmed = line.trim();
         if let Some(json_part) = trimmed.strip_prefix("@fe:verdict") {
-            if let Ok(v) = serde_json::from_str::<FeVerdict>(json_part) {
-                verdicts.push(v);
+            match serde_json::from_str::<FeVerdict>(json_part) {
+                Ok(v) => match agent_role(&v.ag) {
+                    Ok(role) => parsed_verdicts.push((idx + 1, role, v)),
+                    Err(e) => errors.push(format!("line {}: {e}", idx + 1)),
+                },
+                Err(e) => errors.push(format!("line {}: invalid @fe:verdict JSON: {e}", idx + 1)),
             }
         }
     }
 
-    let req_str = args
-        .iter()
-        .position(|a| a == "--require")
-        .and_then(|i| args.get(i + 1))
-        .map(|s| s.as_str())
-        .unwrap_or("");
-    let required: Vec<&str> = req_str
-        .split(',')
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .collect();
+    let active_verdicts: Vec<(usize, &'static str, FeVerdict)> = if let Some(tid) = &req.task_id {
+        parsed_verdicts
+            .into_iter()
+            .filter(|(_, _, v)| v.id == *tid)
+            .collect()
+    } else {
+        let distinct_ids: BTreeSet<&str> = parsed_verdicts
+            .iter()
+            .map(|(_, _, v)| v.id.as_str())
+            .collect();
+        if distinct_ids.len() > 1 {
+            errors.push(format!(
+                "multiple task_ids found ({}) — specify --task-id or --plan",
+                distinct_ids.into_iter().collect::<Vec<_>>().join(", ")
+            ));
+        }
+        parsed_verdicts
+    };
 
-    let mut errors = Vec::new();
-    for v in &verdicts {
-        if v.st == "PASS" && (v.p0 > 0 || !v.fix.is_empty() || !v.not_tested.is_empty()) {
-            errors.push(format!("{}: PASS cannot have p0/fix/not_tested", v.ag));
+    if active_verdicts.is_empty() {
+        if let Some(tid) = &req.task_id {
+            errors.push(format!("no @fe:verdict packet found for task_id '{tid}'"));
+        } else {
+            errors.push("no @fe:verdict packet found".to_string());
+        }
+    }
+
+    let mut latest_by_role: BTreeMap<&'static str, &FeVerdict> = BTreeMap::new();
+    for (_, role, v) in &active_verdicts {
+        latest_by_role.insert(*role, v);
+    }
+
+    for (role, v) in &latest_by_role {
+        if !store::valid_task_id(&v.id) {
+            errors.push(format!("{role}: invalid task id"));
+        }
+        if v.st == Status::Pass && (v.p0 > 0 || !v.fix.is_empty() || !v.not_tested.is_empty()) {
+            errors.push(format!("{role}: PASS cannot have p0/fix/not_tested"));
+        }
+        if v.st != Status::Pass {
+            errors.push(format!("agent {role} verdict is {}", v.st.label()));
+        }
+        if *role == "qa_tester" && v.st == Status::Pass && v.evidence.is_empty() {
+            errors.push("qa_tester: PASS requires evidence".to_owned());
         }
         for ev in &v.evidence {
-            let p = base_dir.join(ev);
-            if !p.exists() && !Path::new(ev).exists() {
-                errors.push(format!("{}: missing evidence file {}", v.ag, ev));
-            } else {
-                let real_p = if p.exists() { p } else { Path::new(ev).to_path_buf() };
-                if real_p.extension().and_then(|e| e.to_str()) == Some("png") && !is_valid_png(&real_p) {
-                    errors.push(format!("{}: corrupted PNG magic bytes in {}", v.ag, ev));
+            match resolve_evidence_path(base_dir, &root, ev) {
+                Ok(real_p) => {
+                    if real_p.extension().and_then(|e| e.to_str()) == Some("png")
+                        && !is_valid_png(&real_p)
+                    {
+                        errors.push(format!("{role}: corrupted PNG magic bytes in {ev}"));
+                    }
                 }
+                Err(e) => errors.push(format!("{role}: {e}")),
             }
         }
     }
 
-    for r in &required {
-        match verdicts.iter().rev().find(|v| v.ag == *r) {
-            Some(v) if v.st == "PASS" => {}
-            Some(v) => errors.push(format!("required agent {r} verdict is {}", v.st)),
-            None => errors.push(format!("missing verdict from required agent {r}")),
+    for r in &req.agents {
+        if !latest_by_role.contains_key(r) {
+            errors.push(format!("missing verdict from required agent {r}"));
         }
     }
 
-    if verdicts.is_empty() {
-        errors.push("no @fe:verdict packet found".to_string());
+    if req.agents.is_empty() {
+        errors
+            .push("missing required roster: provide --plan, --require, or route.json".to_string());
     }
 
     let ok = errors.is_empty();
@@ -256,10 +312,15 @@ pub fn run_verdict(args: &[String]) -> i32 {
         "@fe:gate{}",
         json!({
             "ok": ok,
-            "verdicts_found": verdicts.len(),
-            "required": required,
+            "task_id": req.task_id,
+            "verdicts_found": active_verdicts.len(),
+            "required": req.agents.into_iter().collect::<Vec<_>>(),
             "errors": errors
         })
     );
-    if ok { 0 } else { 1 }
+    if ok {
+        0
+    } else {
+        1
+    }
 }

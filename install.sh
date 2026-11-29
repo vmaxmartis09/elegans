@@ -7,8 +7,8 @@ set -e
 # ==============================================================================
 
 TARGET_DIR="${1:-.}"
-TARGET_DIR="$(cd "$TARGET_DIR" 2>/dev/null && pwd || echo "$TARGET_DIR")"
-REPO_RAW="https://raw.githubusercontent.com/vmaxmartis09/elegans/main"
+mkdir -p "$TARGET_DIR"
+TARGET_DIR="$(cd "$TARGET_DIR" && pwd)"
 
 echo "✨ Đang cài đặt Elegans vào: $TARGET_DIR"
 
@@ -22,36 +22,47 @@ mkdir -p "$TARGET_DIR/ai/bin" \
          "$TARGET_DIR/.antigravity-plugin" \
          "$TARGET_DIR/rules"
 
-# 2. Cài đặt binary Rust fe-core
+# 2. Cài đặt binary Rust fe-core đúng kiến trúc máy
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || echo "")"
 SRC_BIN="$SCRIPT_DIR/ai/bin/fe-core"
 DEST_BIN="$TARGET_DIR/ai/bin/fe-core"
+HOST_OS="$(uname -s)"
+HOST_ARCH="$(uname -m)"
 
-if [ -f "$SRC_BIN" ]; then
-    SRC_REAL="$(cd "$(dirname "$SRC_BIN")" 2>/dev/null && pwd)/$(basename "$SRC_BIN")"
-    DEST_REAL="$(cd "$(dirname "$DEST_BIN")" 2>/dev/null && pwd)/$(basename "$DEST_BIN")"
+if command -v cargo >/dev/null 2>&1 && [ -f "$SCRIPT_DIR/Cargo.toml" ]; then
+    echo "🦀 Đang biên dịch fe-core native cho $HOST_OS ($HOST_ARCH)..."
+    LOCK_FLAG=""
+    [ -f "$SCRIPT_DIR/Cargo.lock" ] && LOCK_FLAG="--locked"
+    cargo build --release $LOCK_FLAG --manifest-path "$SCRIPT_DIR/Cargo.toml"
+    cp "$SCRIPT_DIR/target/release/fe-core" "$DEST_BIN"
+elif [ -f "$SRC_BIN" ] && [ "$HOST_OS" = "Darwin" ] && [ "$HOST_ARCH" = "arm64" ]; then
+    SRC_REAL="$(cd "$(dirname "$SRC_BIN")" && pwd)/$(basename "$SRC_BIN")"
+    DEST_REAL="$(cd "$(dirname "$DEST_BIN")" && pwd)/$(basename "$DEST_BIN")"
     if [ "$SRC_REAL" != "$DEST_REAL" ]; then
-        cp "$SRC_BIN" "$DEST_BIN" 2>/dev/null || true
+        cp "$SRC_BIN" "$DEST_BIN"
     fi
-elif [ -f "/Volumes/Data/vicieo/ai/bin/fe-core" ]; then
-    SRC_REAL="$(cd /Volumes/Data/vicieo/ai/bin 2>/dev/null && pwd)/fe-core"
-    DEST_REAL="$(cd "$(dirname "$DEST_BIN")" 2>/dev/null && pwd)/$(basename "$DEST_BIN")"
-    if [ "$SRC_REAL" != "$DEST_REAL" ]; then
-        cp "/Volumes/Data/vicieo/ai/bin/fe-core" "$DEST_BIN" 2>/dev/null || true
-    fi
+else
+    echo "❌ Không tìm thấy Cargo để biên dịch fe-core cho $HOST_OS ($HOST_ARCH)." >&2
+    exit 1
 fi
 
-chmod +x "$TARGET_DIR/ai/bin/fe-core" 2>/dev/null || true
+chmod +x "$DEST_BIN"
 
-# 3. Sao chép Agents & Skills
+# 3. Sao chép Agents & Skills (bỏ qua .DS_Store)
 if [ -d "$SCRIPT_DIR/agents" ]; then
-    cp -r "$SCRIPT_DIR/agents/"*.md "$TARGET_DIR/.claude/agents/"
-    cp -r "$SCRIPT_DIR/agents/"*.md "$TARGET_DIR/.agents/plugins/fe-master-team/agents/"
+    cp "$SCRIPT_DIR/agents/"*.md "$TARGET_DIR/.claude/agents/"
+    cp "$SCRIPT_DIR/agents/"*.md "$TARGET_DIR/.agents/plugins/fe-master-team/agents/"
 fi
 
 if [ -d "$SCRIPT_DIR/skills" ]; then
-    cp -r "$SCRIPT_DIR/skills/"* "$TARGET_DIR/ai/skills/"
-    cp -r "$SCRIPT_DIR/skills/"* "$TARGET_DIR/.claude/skills/"
+    for sk in "$SCRIPT_DIR/skills"/*; do
+        [ -d "$sk" ] || continue
+        name="$(basename "$sk")"
+        mkdir -p "$TARGET_DIR/ai/skills/$name" "$TARGET_DIR/.claude/skills/$name"
+        cp -R "$sk/." "$TARGET_DIR/ai/skills/$name/"
+        cp -R "$sk/." "$TARGET_DIR/.claude/skills/$name/"
+    done
+    find "$TARGET_DIR/ai/skills" "$TARGET_DIR/.claude/skills" -name ".DS_Store" -delete 2>/dev/null || true
 fi
 
 # 4. Sao chép Templates & Hooks
@@ -60,18 +71,19 @@ if [ -d "$SCRIPT_DIR/templates" ]; then
     cp "$SCRIPT_DIR/templates/.agents/hooks.json" "$TARGET_DIR/.agents/hooks.json" 2>/dev/null || true
     cp "$SCRIPT_DIR/templates/.opencode/opencode.json" "$TARGET_DIR/opencode.json" 2>/dev/null || true
     cp "$SCRIPT_DIR/templates/.cursorrules" "$TARGET_DIR/.cursorrules" 2>/dev/null || true
+    cp "$SCRIPT_DIR/templates/.cursorrules" "$TARGET_DIR/.windsurfrules" 2>/dev/null || true
     cp "$SCRIPT_DIR/templates/AGENTS.md" "$TARGET_DIR/AGENTS.md" 2>/dev/null || true
     if [ -d "$SCRIPT_DIR/templates/.antigravity-plugin" ]; then
-        cp -r "$SCRIPT_DIR/templates/.antigravity-plugin/"* "$TARGET_DIR/.antigravity-plugin/" 2>/dev/null || true
+        cp -R "$SCRIPT_DIR/templates/.antigravity-plugin/." "$TARGET_DIR/.antigravity-plugin/" 2>/dev/null || true
     fi
     if [ -d "$SCRIPT_DIR/templates/rules" ]; then
-        cp -r "$SCRIPT_DIR/templates/rules/"* "$TARGET_DIR/rules/" 2>/dev/null || true
+        cp -R "$SCRIPT_DIR/templates/rules/." "$TARGET_DIR/rules/" 2>/dev/null || true
     fi
 fi
 
 # 5. Kiểm tra đồng bộ
-if [ -x "$TARGET_DIR/ai/bin/fe-core" ]; then
-    (cd "$TARGET_DIR" && ./ai/bin/fe-core sync >/dev/null 2>&1 || true)
+if [ -x "$DEST_BIN" ]; then
+    (cd "$TARGET_DIR" && "$DEST_BIN" sync >/dev/null 2>&1 || true)
 fi
 
 echo ""
@@ -81,6 +93,6 @@ echo "==========================================================================
 echo "🏷️  6 Subagents sẵn sàng: fe_design_scout, fe_ui_ux_critic, fe_senior_dev,"
 echo "                         fe_code_auditor, fe_qa_tester, fe_devops_deployer"
 echo "🌐 Trình duyệt Ego Lite: Tự động phát hiện & bảo vệ không gian 'Dad'"
-echo "🤖 Tương thích 100%: Claude Code · Antigravity · OpenCode · Codex · Cursor"
+echo "🤖 Tương thích 100%: Claude Code · Antigravity · OpenCode · Codex · Cursor · Windsurf"
 echo "⚡ Lõi Rust fe-core: Sẵn sàng tại ./ai/bin/fe-core (< 3ms, 0-token LLM)"
 echo "=========================================================================="

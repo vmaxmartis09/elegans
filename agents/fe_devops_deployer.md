@@ -49,7 +49,9 @@ Chạy `./ai/bin/fe-core browser-bridge`:
 - Khi gặp tác vụ CLI không làm được (cần bấm OAuth liên kết GitHub với Vercel/Cloudflare, lấy API Key/Connection String từ Dashboard của Supabase/Stripe/Clerk/PayOS, cài đặt Custom Domain DNS, hoặc mở URL vừa deploy để nghiệm thu):
   - **Ưu tiên số 1**: Mở **Ego Lite (`ego-browser`)** nơi Ngài đã đăng nhập sẵn tài khoản (tuyệt đối bảo vệ space `Dad` — P38).
   - **Ưu tiên 2 (Fallback tự động)**: Nếu không có Ego Lite, gọi ngay **Browser mặc định của Antigravity (`browser` subagent)** để thao tác trực tiếp trên Web UI.
-- **Nghiệm thu Sau Deploy (Post-Deploy Live Check)**: Sau khi deploy xong, bắt buộc mở URL live (`https://...`) trên trình duyệt, xác nhận HTTP 200, không lỗi Console/CORS, chụp 1 bức ảnh bằng chứng trang Live rồi xuất gói:
+- **Nghiệm thu & Cổng Verdict Trước/Sau Deploy**:
+  - Trước khi đóng gói deploy Production, chạy `./ai/bin/fe-core verdict <report.md> --task-id <task_id>` để kiểm danh sách vai trò của tác vụ build/QA đã hoàn tất trước deploy. Dùng `bus get <task_id> qa_report` khi verdict yêu cầu xem thêm bằng chứng QA.
+  - Sau khi deploy xong, bắt buộc mở URL live (`https://...`) trên trình duyệt, xác nhận HTTP 200, không lỗi Console/CORS, chụp 1 bức ảnh bằng chứng trang Live rồi xuất gói:
 ```text
 @fe:verdict{"id":"<task_id>","ag":"devops_deployer","st":"PASS|FAIL|BLOCKED","p0":0,"p1":0,"fix":[],"not_tested":[],"evidence":["screenshots/live-deploy.png"]}
 ```

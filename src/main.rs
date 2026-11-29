@@ -11,7 +11,7 @@ fn print_help() {
     println!(
         "fe-core v1.0.0 — 100% Rust Native Internal Engine for the 5-Agent FE-Master Team (Zero Python)
 Commands:
-  route [--prompt <text>] [--agy]         0-Token Prompt Router & Ponytail Matrix Injector
+  route [--prompt <text>] [--task-id <id>] [--agy]  0-Token Prompt Router & Context Injector
   slice <file> <start:end|--symbol name>  Surgical Slice Reader (20-40 lines, 0 bloat)
   check-edit [--file <path>]              S3 Real-time PostToolUse Guard (.tsx/.vue/.svelte/.astro/.ts/.css)
   ast-blast [<dir>] [--target <name>]     Multi-threaded AST Dependency & Blast-Radius Scanner
@@ -19,11 +19,11 @@ Commands:
   seo-check [<dir>]                       Technical SEO, JSON-LD, OG, Sitemap & llms.txt Auditor
   qa-filter [<log_file>]                  Zero-Token Browser/Console/Network Log Compressor
   env-guard [<dir>]                       Zero-Leak .env Parity & Secret Guard
-  bus <put|get|remember|recall|list> ...  Zero-Token Shared Bus & Living Memory
+  bus <put|get|dump|remember|recall|list> ...  Zero-Token Shared Bus & Living Memory
   browser-bridge                          Detect Ego Lite (protect Dad) -> fallback AGY Browser
-  verdict <report.md> [--require ...]     Enforce @fe:verdict JSON & PNG Magic-Byte Evidence
+  verdict <report.md> [--plan <file> | --require ...] [--task-id <id>]  Enforce @fe:verdict & Evidence
   sync [--check]                          Sync .claude <-> .agents <-> ai/skills (0 drift)
-  update                                  Pull & Update latest Elegans swarm from GitHub"
+  update [--commit <full SHA>]            Install a verified Git revision from the Elegans repository"
     );
 }
 
@@ -50,7 +50,7 @@ fn main() {
         "browser-bridge" => devops_sync::run_browser_bridge(),
         "verdict" => bus_verdict::run_verdict(rest),
         "sync" => devops_sync::run_sync(rest),
-        "update" | "upgrade" | "pull" => devops_sync::run_update(),
+        "update" | "upgrade" | "pull" => devops_sync::run_update(rest),
         "--help" | "-h" | "help" => {
             print_help();
             0

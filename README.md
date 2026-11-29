@@ -5,17 +5,32 @@
 
 ---
 
-## ⚡ Cài Đặt 1 Dòng Lệnh Duy Nhất (Single-Line Installer)
+## Cài đặt Elegans
 
 ### Trên macOS / Linux
 ```bash
 curl -fsSL https://raw.githubusercontent.com/vmaxmartis09/elegans/main/install.sh | bash
 ```
 
-### Trên Windows (PowerShell)
+### Windows qua PowerShell
+
+Cài Git và Rust stable qua Rustup. Với toolchain Windows MSVC, cài Visual Studio Build Tools với workload **Desktop development with C++** và Windows SDK. Mở lại PowerShell để nhận PATH mới.
+
+Đổi `C:\Projects\my-project` thành thư mục dự án đã có trên máy.
+
 ```powershell
-irm https://raw.githubusercontent.com/vmaxmartis09/elegans/main/install.ps1 | iex
+git --version
+cargo --version
+git clone https://github.com/vmaxmartis09/elegans.git "$env:USERPROFILE\elegans"
+$project = 'C:\Projects\my-project'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\elegans\install.ps1" -TargetDir $project
+Set-Location -LiteralPath $project
+.\ai\bin\fe-core.exe route --prompt "Audit accessibility WCAG"
+.\ai\bin\fe-core.exe sync --check
 ```
+
+Installer build `fe-core.exe` bằng Cargo từ bản clone. Khi cài thành công, `sync --check` báo `"ok":true`. Nếu Cargo báo thiếu `link.exe`, kiểm tra lại workload C++ và Windows SDK hoặc chạy trong Developer PowerShell của Visual Studio.
+
 
 ### Hoặc Cài Vào Một Dự Án Cụ Thể
 ```bash
@@ -38,10 +53,16 @@ Khi ở bất kỳ dự án nào đang dùng Elegans, Ngài có thể cập nh�
 curl -fsSL https://raw.githubusercontent.com/vmaxmartis09/elegans/main/update.sh | bash
 ```
 
-### Cách 3: Chạy 1 dòng lệnh qua PowerShell (Windows)
+### Cách 3. Cập nhật trên Windows
+
+Cập nhật bản clone rồi chạy lại installer cho dự án.
+
 ```powershell
-irm https://raw.githubusercontent.com/vmaxmartis09/elegans/main/update.ps1 | iex
+git -C "$env:USERPROFILE\elegans" pull --ff-only
+if ($LASTEXITCODE -ne 0) { throw 'Không cập nhật được bản clone Elegans' }
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\elegans\install.ps1" -TargetDir 'C:\Projects\my-project'
 ```
+
 
 Lệnh update sẽ tự động kéo toàn bộ bản cập nhật mới nhất của:
 - Binary Rust `fe-core`

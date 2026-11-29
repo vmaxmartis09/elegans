@@ -1,11 +1,16 @@
+#[path = "update.rs"]
+mod update;
+
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde_json::json;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use walkdir::WalkDir;
+
+pub use update::run_update;
 
 static RE_ENV_USE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"\b(?:process\.env|import\.meta\.env)\.([A-Z][A-Z0-9_]{2,})\b").unwrap()
@@ -18,16 +23,21 @@ pub fn detect_preferred_browser() -> String {
     let candidates = [
         "/Applications/Ego Lite.app/Contents/MacOS/ego-browser",
         "/Applications/Ego.app/Contents/MacOS/ego-browser",
-        "C:\\Users\\dtthoai\\.local\\share\\ego\\active_version_dir\\ego-browser.exe",
     ];
     for c in &candidates {
         if Path::new(c).exists() {
             return "ego-lite".to_string();
         }
     }
+    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        let win_ego = PathBuf::from(local_app).join("ego/active_version_dir/ego-browser.exe");
+        if win_ego.exists() {
+            return "ego-lite".to_string();
+        }
+    }
     if let Ok(home) = std::env::var("HOME") {
-        let local_ego = format!("{home}/.local/share/ego/active_version_dir/ego-browser");
-        if Path::new(&local_ego).exists() {
+        let local_ego = PathBuf::from(home).join(".local/share/ego/active_version_dir/ego-browser");
+        if local_ego.exists() {
             return "ego-lite".to_string();
         }
     }
@@ -147,6 +157,58 @@ pub fn run_env_guard(args: &[String]) -> i32 {
     if ok { 0 } else { 1 }
 }
 
+fn sync_pair(src: &Path, dst: &Path, check_only: bool, drift: &mut usize, synced: &mut usize) {
+    let a = fs::read(src).ok();
+    let b = fs::read(dst).ok();
+    match (a, b) {
+        (Some(av), Some(bv)) if av == bv => {}
+        (Some(av), _) => {
+            *drift += 1;
+            if !check_only {
+                if let Some(p) = dst.parent() {
+                    let _ = fs::create_dir_all(p);
+                }
+                if fs::write(dst, av).is_ok() {
+                    *synced += 1;
+                }
+            }
+        }
+        (None, Some(bv)) => {
+            *drift += 1;
+            if !check_only {
+                if let Some(p) = src.parent() {
+                    let _ = fs::create_dir_all(p);
+                }
+                if fs::write(src, bv).is_ok() {
+                    *synced += 1;
+                }
+            }
+        }
+        (None, None) => {
+            *drift += 1;
+        }
+    }
+}
+
+fn collect_relative_files(base: &Path) -> BTreeSet<PathBuf> {
+    let mut out = BTreeSet::new();
+    if !base.exists() {
+        return out;
+    }
+    for entry in WalkDir::new(base).into_iter().flatten() {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        if entry.file_name().to_str() == Some(".DS_Store") {
+            continue;
+        }
+        if let Ok(rel) = entry.path().strip_prefix(base) {
+            out.insert(rel.to_path_buf());
+        }
+    }
+    out
+}
+
 pub fn run_sync(args: &[String]) -> i32 {
     let check_only = args.iter().any(|a| a == "--check");
     let root = crate::router::detect_workspace_root();
@@ -169,90 +231,33 @@ pub fn run_sync(args: &[String]) -> i32 {
     ];
 
     for name in &agent_files {
-        let c_path = claude_agents.join(name);
-        let p_path = plugin_agents.join(name);
-        let c_raw = fs::read_to_string(&c_path).ok();
-        let p_raw = fs::read_to_string(&p_path).ok();
-
-        match (c_raw, p_raw) {
-            (Some(c), Some(p)) if c == p => {}
-            (Some(c), None) => {
-                drift += 1;
-                if !check_only {
-                    let _ = fs::write(&p_path, c);
-                    synced += 1;
-                }
-            }
-            (None, Some(p)) => {
-                drift += 1;
-                if !check_only {
-                    let _ = fs::write(&c_path, p);
-                    synced += 1;
-                }
-            }
-            (Some(c), Some(_)) => {
-                drift += 1;
-                if !check_only {
-                    let _ = fs::write(&p_path, c);
-                    synced += 1;
-                }
-            }
-            (None, None) => {
-                drift += 1;
-            }
-        }
+        sync_pair(
+            &claude_agents.join(name),
+            &plugin_agents.join(name),
+            check_only,
+            &mut drift,
+            &mut synced,
+        );
     }
 
-    // Sync core FE-Master skills between ai/skills and .claude/skills
-    let core_skills = [
-        "fe-tonadus",
-        "design-taste-frontend",
-        "vicieo-signature-ui",
-        "multi-stack-fe-senior",
-        "web-genres-playbooks",
-        "fe-showroom-cloner",
-        "fe-seo-geo-master",
-        "fe-qa-responsive-emu",
-        "fe-code-quality-gate",
-        "fe-multi-cloud-deploy",
-        "fe-accessibility-wcag",
-        "fe-performance-audit",
-        "web-security-owasp",
-    ];
+    // Sync complete skill directories (including references/, assets/, scripts/) between ai/skills and .claude/skills
     let ai_skills = root.join("ai/skills");
     let claude_skills = root.join(".claude/skills");
-    for sk in &core_skills {
-        let a_file = ai_skills.join(sk).join("SKILL.md");
-        let c_file = claude_skills.join(sk).join("SKILL.md");
-        let a_raw = fs::read_to_string(&a_file).ok();
-        let c_raw = fs::read_to_string(&c_file).ok();
-        match (a_raw, c_raw) {
-            (Some(a), Some(c)) if a == c => {}
-            (Some(a), _) => {
-                drift += 1;
-                if !check_only {
-                    if let Some(parent) = c_file.parent() {
-                        let _ = fs::create_dir_all(parent);
-                    }
-                    let _ = fs::write(&c_file, a);
-                    synced += 1;
-                }
-            }
-            (None, Some(c)) => {
-                drift += 1;
-                if !check_only {
-                    if let Some(parent) = a_file.parent() {
-                        let _ = fs::create_dir_all(parent);
-                    }
-                    let _ = fs::write(&a_file, c);
-                    synced += 1;
-                }
-            }
-            (None, None) => {
-                drift += 1;
-            }
-        }
+    let mut all_rel = collect_relative_files(&ai_skills);
+    all_rel.extend(collect_relative_files(&claude_skills));
+    for rel in &all_rel {
+        sync_pair(
+            &ai_skills.join(rel),
+            &claude_skills.join(rel),
+            check_only,
+            &mut drift,
+            &mut synced,
+        );
     }
+
+    let skill_count = fs::read_dir(&ai_skills)
+        .map(|rd| rd.flatten().filter(|e| e.path().is_dir()).count())
+        .unwrap_or(0);
 
     let ok = if check_only { drift == 0 } else { true };
     println!(
@@ -263,38 +268,9 @@ pub fn run_sync(args: &[String]) -> i32 {
             "drift": drift,
             "synced": synced,
             "agents": agent_files.len(),
-            "core_skills": core_skills.len()
+            "skills": skill_count,
+            "skill_files": all_rel.len()
         })
     );
     if check_only && drift > 0 { 1 } else { 0 }
-}
-
-pub fn run_update() -> i32 {
-    let root = crate::router::detect_workspace_root();
-    println!("🔄 Đang kéo bản cập nhật Elegans mới nhất từ GitHub (vmaxmartis09/elegans)...");
-
-    let status = if cfg!(windows) {
-        let ps_cmd = format!(
-            "git clone --depth=1 https://github.com/vmaxmartis09/elegans.git \"$env:TEMP\\elegans-upd\"; & \"$env:TEMP\\elegans-upd\\install.ps1\" -TargetDir \"{}\"; Remove-Item -Recurse -Force \"$env:TEMP\\elegans-upd\"",
-            root.display()
-        );
-        Command::new("powershell").args(["-Command", &ps_cmd]).status()
-    } else {
-        let sh_cmd = format!(
-            "rm -rf /tmp/elegans-upd && git clone --depth=1 https://github.com/vmaxmartis09/elegans.git /tmp/elegans-upd && /tmp/elegans-upd/install.sh \"{}\" && rm -rf /tmp/elegans-upd",
-            root.display()
-        );
-        Command::new("bash").args(["-c", &sh_cmd]).status()
-    };
-
-    match status {
-        Ok(s) if s.success() => {
-            println!("✨ @fe:update{{\"ok\":true,\"msg\":\"Elegans đã cập nhật thành công lên bản mới nhất!\"}}");
-            0
-        }
-        _ => {
-            eprintln!("❌ Lỗi khi cập nhật Elegans từ GitHub.");
-            1
-        }
-    }
 }

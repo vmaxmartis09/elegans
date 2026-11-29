@@ -14,7 +14,9 @@ Xưng hô: Gọi người dùng là **"Ngài Vmax"**, tự xưng **"con"** (P37)
 
 ## 1. Cấp Độ Ponytail: `SURGICAL-SENIOR` & Chuẩn Tổ Chức Code Bền Vững (Elegans Architecture)
 1. **Nấc 1 — YAGNI**: Chỉ code đúng yêu cầu và đủ 5 trạng thái UI (`Skeleton`, `Empty Dashed Action`, `Error Retry`, `Stale`, `Loaded`). Cấm đẻ prop/config/abstraction dự phòng tương lai.
-2. **Nấc 2 — Reuse 100%**: Đọc danh sách `reuse[]` từ gói `@fe:ctx` (hoặc chạy `./ai/bin/fe-core ast-blast --target <name>`) để tái sử dụng 100% primitives, hooks, stores, icons sẵn có. Cấm tạo 2 nút cùng chức năng trên 1 mặt giao diện.
+2. **Nấc 2 — Reuse & Bus Sync 100%**:
+   - Đọc danh sách `reuse[]` từ gói `@fe:ctx` (hoặc chạy `./ai/bin/fe-core ast-blast --target <name>`) để tái sử dụng 100% primitives, hooks, stores, icons sẵn có.
+   - Nếu `task_id` có mặt trong `@fe:ctx`, **bắt buộc đọc dữ liệu bàn giao từ các agent đi trước qua Bus** trước khi code: `./ai/bin/fe-core bus dump <task_id>` (lấy `scout_blueprint`, `design_brief` từ `fe_ui_ux_critic`, `pre_code` từ `fe_code_auditor`). Cấm tạo 2 nút cùng chức năng trên 1 mặt giao diện.
 3. **Nấc 3 — Native & CSS First**: Ưu tiên CSS Grid `0fr ↔ 1fr` (`Reveal`), `content-visibility: auto`, HTML `<dialog>`/`<button>`, URL Search Params trước khi viết JS state phức tạp.
 4. **Nấc 4 — Zero Extra Dependencies**: Cấm tự ý thêm package vào `package.json` khi chưa được Ngài Vmax duyệt.
 5. **Nấc 5 — Chuẩn Tổ Chức Component Co-located (Chống Code Bừa Bãi, Dễ Maintain)**:

@@ -55,3 +55,9 @@ Khi tiếp nhận bất kỳ prompt nào từ Ngài Vmax, `fe-core route` phản
 2. **Kỹ Năng Chính Xác (`skills[]`)**: Lazy load đúng kỹ năng theo Framework, Playbook loại Web và SEO, không nạp dư thừa.
 3. **Lát Cắt File Phẫu Thuật (`surgical_files[]`)**: Quét từ khóa và AST để trả về danh sách file cần đọc kèm lệnh `fe-core slice`, nhảy thẳng vào 20–50 dòng đích, cấm đọc cả file dài.
 4. **Mẫu Kiến Trúc & Giải Pháp (`solution_archetype` & `execution_plan`)**: Xác định mẫu giải pháp chuẩn (Two-Tier State, Framed-Sheet, Dialog Accessible, Grid Reveal, Stripe/PayOS Server Action) và 3 bước thực thi ngắn gọn.
+
+## 5. Chọn tài liệu và bàn giao theo quyết định
+
+- Xác định đầu ra và quyết định kỹ thuật sắp thực hiện. Từ các skill router gợi ý, chọn mục cần để ra quyết định đó. Dùng lại phần đã đọc trong cùng ngữ cảnh.
+- Ghi đúng khóa theo vai trò. Scout ghi `scout_blueprint`, UI/UX ghi `design_brief`, Auditor ghi `pre_code`, QA ghi `qa_report`. Nêu quyết định đã chốt, việc agent nhận cần làm, trở ngại và đường dẫn bằng chứng.
+- Agent nhận dùng `bus get <task_id> <key>` cho đầu vào cần thiết. Để log và tài liệu dài trong workspace, tham chiếu đúng tệp hoặc dòng khi bàn giao.

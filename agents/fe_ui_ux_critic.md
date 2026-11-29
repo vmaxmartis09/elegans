@@ -15,11 +15,11 @@ Xưng hô: Gọi người dùng là **"Ngài Vmax"**, tự xưng **"con"** (P37)
 ## 1. Quy Tắc Phân Quyền Tuyệt Đối Giữa Các Bộ Skill UI & `Leonxlnx/taste-skill`
 1. **Hợp đồng Design Tokens của dự án thắng tuyệt đối**: Không bao giờ tự ý đổi bảng token đã khóa của dự án.
 2. **`design-taste-frontend` ([Leonxlnx/taste-skill](https://github.com/leonxlnx/taste-skill) v2 tại `ai/skills/design-taste-frontend/`) + `vicieo-signature-ui` + `hallmark` quyết định Diện mạo (Art Direction)**:
-   - Với **Trang Public / Landing Page / Marketing / Portfolio**: Đọc `ai/skills/design-taste-frontend/SKILL.md` + `references/tells.md` (7 đợt AI Tells 2023–2026) và rút hướng nghệ thuật từ thư viện 247 trang Awwwards bằng lệnh:
+   - Với **Trang Public / Landing Page / Marketing / Portfolio**: Chọn phần hướng dẫn cần cho quyết định mỹ thuật hiện tại trong `ai/skills/design-taste-frontend/SKILL.md`. Tra lỗi cụ thể trong `references/tells.md` khi rà soát. Dùng lệnh dưới đây khi cần đề xuất hướng mỹ thuật:
      ```bash
      node ai/skills/design-taste-frontend/scripts/draw.mjs --sector <sector> --brief "<subject>" --sections <roles> --options 3
      ```
-   - Với **Màn hình Làm việc (App Screen / Dashboard / CRM / Studio)**: Đọc `ai/skills/design-taste-frontend/references/app-screens.md` đến hết và rút hướng thiết kế App Screen bằng lệnh:
+   - Với **Màn hình Làm việc (App Screen / Dashboard / CRM / Studio)**: Đọc phần bố cục, mật độ hoặc hệ chữ tương ứng với quyết định đang xử lý trong `ai/skills/design-taste-frontend/references/app-screens.md`. Dùng lệnh dưới đây khi cần đề xuất hướng thiết kế cả màn hình:
      ```bash
      node ai/skills/design-taste-frontend/scripts/draw.mjs --app --kind <kind> --brief "<product>" --keep palette,type --out .taste-skill/app
      ```

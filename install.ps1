@@ -7,7 +7,8 @@ param (
     [string]$TargetDir = "."
 )
 
-$TargetDir = (Resolve-Path $TargetDir).Path
+$ErrorActionPreference = 'Stop'
+$TargetDir = (Resolve-Path -LiteralPath $TargetDir).Path
 Write-Host "✨ Đang cài đặt Elegans vào: $TargetDir" -ForegroundColor Cyan
 
 # 1. Tạo cây thư mục chuẩn
@@ -33,14 +34,15 @@ if (Test-Path "$ScriptDir\ai\bin\fe-core.exe") {
     Copy-Item "$ScriptDir\ai\bin\fe-core.exe" "$TargetDir\ai\bin\fe-core.exe" -Force
 } elseif (Get-Command cargo -ErrorAction SilentlyContinue) {
     Write-Host "🦀 Đang biên dịch fe-core bằng Cargo trên Windows..." -ForegroundColor Yellow
-    Push-Location $ScriptDir
-    cargo build --release
-    Copy-Item "target\release\fe-core.exe" "$TargetDir\ai\bin\fe-core.exe" -Force
-    Pop-Location
-} else {
-    Write-Host "⬇️  Đang tải binary fe-core.exe cho Windows x64..." -ForegroundColor Yellow
-    Invoke-WebRequest -Uri "https://github.com/vmaxmartis09/elegans/releases/latest/download/fe-core-windows-x86_64.exe" -OutFile "$TargetDir\ai\bin\fe-core.exe"
-}
+    Push-Location -LiteralPath $ScriptDir
+    try {
+        cargo build --release --locked
+        if ($LASTEXITCODE -ne 0) { throw "Cargo build failed ($LASTEXITCODE)" }
+        Copy-Item -LiteralPath "target\release\fe-core.exe" -Destination "$TargetDir\ai\bin\fe-core.exe" -Force
+    } finally {
+        Pop-Location
+    }
+} else { throw "Install Rust and Cargo to build fe-core from this checkout." }
 
 # 3. Sao chép Agents & Skills
 if (Test-Path "$ScriptDir\agents") {
@@ -55,23 +57,25 @@ if (Test-Path "$ScriptDir\skills") {
 
 # 4. Sao chép Templates & Hooks
 if (Test-Path "$ScriptDir\templates") {
-    Copy-Item "$ScriptDir\templates\.claude\settings.json" "$TargetDir\.claude\settings.json" -Force -ErrorAction SilentlyContinue
-    Copy-Item "$ScriptDir\templates\.agents\hooks.json" "$TargetDir\.agents\hooks.json" -Force -ErrorAction SilentlyContinue
-    Copy-Item "$ScriptDir\templates\.opencode\opencode.json" "$TargetDir\opencode.json" -Force -ErrorAction SilentlyContinue
-    Copy-Item "$ScriptDir\templates\.cursorrules" "$TargetDir\.cursorrules" -Force -ErrorAction SilentlyContinue
-    Copy-Item "$ScriptDir\templates\AGENTS.md" "$TargetDir\AGENTS.md" -Force -ErrorAction SilentlyContinue
+    Copy-Item "$ScriptDir\templates\.claude\settings.json" "$TargetDir\.claude\settings.json" -Force
+    Copy-Item "$ScriptDir\templates\.agents\hooks.json" "$TargetDir\.agents\hooks.json" -Force
+    Copy-Item "$ScriptDir\templates\.opencode\opencode.json" "$TargetDir\opencode.json" -Force
+    Copy-Item "$ScriptDir\templates\.cursorrules" "$TargetDir\.cursorrules" -Force
+    Copy-Item "$ScriptDir\templates\.cursorrules" "$TargetDir\.windsurfrules" -Force
+    Copy-Item "$ScriptDir\templates\AGENTS.md" "$TargetDir\AGENTS.md" -Force
     if (Test-Path "$ScriptDir\templates\.antigravity-plugin") {
-        Copy-Item -Recurse "$ScriptDir\templates\.antigravity-plugin\*" "$TargetDir\.antigravity-plugin\" -Force -ErrorAction SilentlyContinue
+        Copy-Item -Recurse "$ScriptDir\templates\.antigravity-plugin\*" "$TargetDir\.antigravity-plugin\" -Force
     }
     if (Test-Path "$ScriptDir\templates\rules") {
-        Copy-Item -Recurse "$ScriptDir\templates\rules\*" "$TargetDir\rules\" -Force -ErrorAction SilentlyContinue
+        Copy-Item -Recurse "$ScriptDir\templates\rules\*" "$TargetDir\rules\" -Force
     }
 }
 
 # 5. Đồng bộ
 if (Test-Path "$TargetDir\ai\bin\fe-core.exe") {
     Push-Location $TargetDir
-    & ".\ai\bin\fe-core.exe" sync | Out-Null
+    & ".\ai\bin\fe-core.exe" sync --check | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Elegans sync verification failed' }
     Pop-Location
 }
 

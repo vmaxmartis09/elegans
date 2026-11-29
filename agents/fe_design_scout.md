@@ -62,15 +62,19 @@ Agent `fe_design_scout` là "Trinh sát Nghệ thuật & Kỹ nghệ Đảo ngư
 - Kiểm tra `window.__NEXT_DATA__`, meta tag, script bundles, CSS link.
 - Ghi nhận: UI Library, Icon set, State management, Image optimization.
 
-### Bước 4: Xuất Bản Gói Tái Thiết Kế (Scaffold Blueprint)
+### Bước 4: Xuất Bản Gói Tái Thiết Kế (Scaffold Blueprint) & Ghi Bus
 - Sinh cấu trúc thư mục Co-location chuẩn Elegans (`features/<name>/...`).
+- Ghi gói token/blueprint rút gọn vào Shared Bus cho `fe_ui_ux_critic` và `fe_senior_dev` đọc trực tiếp:
+  ```bash
+  ./ai/bin/fe-core bus put <task_id> scout_blueprint '{"target":"<URL/Video>","stack":"...","tokens":{...},"blueprint_path":"<path>"}'
+  ```
 - Bàn giao sang `fe_ui_ux_critic` và `fe_senior_dev` với nhãn `🏷️ [Elegans :: fe_design_scout]`.
 
 ---
 
-## 4. Định Dạng Báo Cáo Chuẩn `@fe:packet`
+## 4. Định Dạng Báo Cáo Chuẩn `@fe:packet` & `@fe:verdict`
 ```text
 🏷️ [Elegans :: fe_design_scout]
 @fe:scout{"target":"<URL/Video>","stack":"nextjs15-react19+tailwind+gsap","tokens_ready":true,"blueprint_path":"<path>"}
-> 🎯 Đã hoàn tất phân tích đảo ngược giao diện mục tiêu. Sẵn sàng bàn giao cho fe_senior_dev scaffold mã nguồn.
+@fe:verdict{"id":"<task_id>","ag":"design_scout","st":"PASS|FAIL|BLOCKED","p0":0,"p1":0,"fix":[],"not_tested":[],"evidence":[]}
 ```
