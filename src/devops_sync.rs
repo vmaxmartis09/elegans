@@ -228,7 +228,7 @@ fn agy_agent(name: &str, source: &str) -> Option<String> {
     match name {
         "fe_senior_dev.md" => tools.extend(["write_to_file", "replace_file_content", "multi_replace_file_content"]),
         "fe_qa_tester.md" | "fe_ui_ux_critic.md" | "fe_design_scout.md" => {
-            tools.extend(["write_to_file", "browser_subagent"]);
+            tools.push("write_to_file");
         }
         _ => {}
     }
