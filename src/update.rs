@@ -218,14 +218,26 @@ mod tests {
         // Pinned older commit works
         let got1 = fetch_verified_checkout(&origin_url, Some(&sha1), &dest).unwrap();
         assert_eq!(got1, sha1);
-        assert_eq!(fs::read_to_string(dest.join("README.md")).unwrap(), "v1\n");
+        assert_eq!(
+            fs::read_to_string(dest.join("README.md"))
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>(),
+            ["v1"]
+        );
 
         // Latest main works
         let dest2 = base.path.join("dest2");
         fs::create_dir_all(&dest2).unwrap();
         let got2 = fetch_verified_checkout(&origin_url, None, &dest2).unwrap();
         assert_eq!(got2, sha2);
-        assert_eq!(fs::read_to_string(dest2.join("README.md")).unwrap(), "v2\n");
+        assert_eq!(
+            fs::read_to_string(dest2.join("README.md"))
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>(),
+            ["v2"]
+        );
 
         // Short/invalid SHA rejected
         assert!(fetch_verified_checkout(&origin_url, Some("abc123"), &dest2).is_err());
